@@ -1,0 +1,69 @@
+name: iOS CI
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  unity-ios-export:
+    name: Unity iOS Export
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+          submodules: recursive
+
+      - name: Build iOS Xcode project with Unity
+        uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+        with:
+          targetPlatform: iOS
+          unityVersion: 6000.3.8f1
+          buildName: MobileUO
+          buildsPath: build
+
+      - name: Upload iOS export artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-xcode-project
+          path: build/iOS
+          if-no-files-found: error
+
+  xcode-ios-smoke-build:
+    name: Xcode iOS Smoke Build
+    runs-on: macos-latest
+    needs: unity-ios-export
+    steps:
+      - name: Download iOS export artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: ios-xcode-project
+          path: build/iOS
+
+      - name: Compile Xcode project (unsigned)
+        shell: bash
+        run: |
+          set -euo pipefail
+          XCODEPROJ="$(find build/iOS -name 'Unity-iPhone.xcodeproj' -type d | head -n 1)"
+          if [[ -z "${XCODEPROJ}" ]]; then
+            echo "Unity-iPhone.xcodeproj not found under build/iOS"
+            exit 1
+          fi
+
+          PROJ_DIR="$(dirname "${XCODEPROJ}")"
+          echo "Using project directory: ${PROJ_DIR}"
+
+          xcodebuild \
+            -project "${XCODEPROJ}" \
+            -scheme "Unity-iPhone" \
+            -sdk iphonesimulator \
+            -destination "generic/platform=iOS Simulator" \
+            -configuration Release \
+            CODE_SIGNING_ALLOWED=NO \
+            build
